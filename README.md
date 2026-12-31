@@ -26,7 +26,7 @@ curl -X POST http://localhost:3000/chat \
    - الخطة: Free
 3. في **Environment** أضف بنفسك (لا ترسل المفتاح في المحادثة):
    - `GEMINI_API_KEY` = مفتاحك من Google AI Studio
-   - `GEMINI_MODEL` = `gemini-2.0-flash` (اختياري، هذه القيمة الافتراضية)
+   - `GEMINI_MODEL` = `gemini-2.5-flash` (اختياري، هذه القيمة الافتراضية)
 4. بعد النشر افتح `https://<اسم-الخدمة>.onrender.com/health`
    وتأكد أن `keyConfigured` قيمتها `true`.
 5. ضع رابط الخدمة في `PROXY_URL` داخل
