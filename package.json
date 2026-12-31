@@ -1,0 +1,1 @@
+{"description":"وسيط جيمناي لمساعد الطلاب في علبة أدواتي — المفتاح على الخادم فقط","engines":{"node":">=18"},"main":"server.js","name":"gemini-proxy","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
