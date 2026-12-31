@@ -16,7 +16,9 @@ const MAX_BODY_BYTES = 32 * 1024;
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_TOTAL_CHARS = 12000;
-const UPSTREAM_TIMEOUT_MS = 30000;
+const UPSTREAM_TIMEOUT_MS = Number(process.env.UPSTREAM_TIMEOUT_MS) || 30000; // مهلة كل محاولة
+const UPSTREAM_MAX_ATTEMPTS = 3;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const SYSTEM_PROMPT =
   'أنت مساعد دراسي ودود للطلاب العرب. جاوب بالعربية البسيطة الواضحة، ' +
@@ -129,39 +131,58 @@ function toGeminiContents(messages) {
 async function askGemini(contents) {
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' +
     encodeURIComponent(MODEL) + ':generateContent';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        // المفتاح في ترويسة، لا في الرابط، حتى لا يظهر في السجلات
-        'x-goog-api-key': API_KEY,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents,
-        generationConfig: { temperature: 0.7, maxOutputTokens: 800 },
-      }),
-    });
-    if (!res.ok) {
-      // لا نمرّر نص خطأ جوجل للزائر (قد يحتوي تفاصيل حساب)
-      globalThis.__lastUpstreamStatus=res.status; console.error('Gemini upstream error, status:', res.status);
-      return { error: 'المساعد مشغول حالياً، جرّب بعد شوي.', status: 502 };
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+    contents,
+    generationConfig: { temperature: 0.7, maxOutputTokens: 800 },
+  });
+  let lastError = { error: 'المساعد مشغول حالياً، جرّب بعد شوي.', status: 502 };
+
+  for (let attempt = 1; attempt <= UPSTREAM_MAX_ATTEMPTS; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          // المفتاح في ترويسة، لا في الرابط، حتى لا يظهر في السجلات
+          'x-goog-api-key': API_KEY,
+        },
+        body,
+      });
+      if (!res.ok) {
+        // لا نمرّر نص خطأ جوجل للزائر (قد يحتوي تفاصيل حساب)
+        globalThis.__lastUpstreamStatus = res.status;
+        console.error(`Gemini upstream error, status: ${res.status}, attempt: ${attempt}/${UPSTREAM_MAX_ATTEMPTS}`);
+        await res.text().catch(() => '');
+        lastError = { error: 'المساعد مشغول حالياً، جرّب بعد شوي.', status: 502 };
+        const retryable = res.status === 429 || res.status >= 500;
+        if (!retryable || attempt === UPSTREAM_MAX_ATTEMPTS) return lastError;
+        const retryAfter = Number(res.headers.get('retry-after'));
+        const backoff = Number.isFinite(retryAfter) && retryAfter > 0
+          ? Math.min(retryAfter * 1000, 10000)
+          : 800 * 2 ** (attempt - 1);
+        await sleep(backoff);
+        continue;
+      }
+      const data = await res.json();
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const reply = parts.map(part => part.text || '').join('').trim();
+      if (!reply) return { error: 'ما قدرت أجاوب على هالسؤال، جرّب صياغة ثانية.', status: 502 };
+      return { reply };
+    } catch (err) {
+      // أخطاء الشبكة والمهلة مؤقتة غالباً، فنعيد المحاولة قبل إظهار خطأ للزائر
+      console.error(`Gemini request failed: ${err.name}, attempt: ${attempt}/${UPSTREAM_MAX_ATTEMPTS}`);
+      lastError = { error: 'تعذّر الاتصال بالمساعد، جرّب مرة ثانية.', status: 502 };
+      if (attempt === UPSTREAM_MAX_ATTEMPTS) return lastError;
+      await sleep(800 * 2 ** (attempt - 1));
+    } finally {
+      clearTimeout(timer);
     }
-    const data = await res.json();
-    const parts = data?.candidates?.[0]?.content?.parts || [];
-    const reply = parts.map(p => p.text || '').join('').trim();
-    if (!reply) return { error: 'ما قدرت أجاوب على هالسؤال، جرّب صياغة ثانية.', status: 502 };
-    return { reply };
-  } catch (err) {
-    console.error('Gemini request failed:', err.name);
-    return { error: 'تعذّر الاتصال بالمساعد، جرّب مرة ثانية.', status: 502 };
-  } finally {
-    clearTimeout(timer);
   }
+  return lastError;
 }
 
 const server = http.createServer(async (req, res) => {
