@@ -148,7 +148,7 @@ async function askGemini(contents) {
     });
     if (!res.ok) {
       // لا نمرّر نص خطأ جوجل للزائر (قد يحتوي تفاصيل حساب)
-      console.error('Gemini upstream error, status:', res.status);
+      globalThis.__lastUpstreamStatus=res.status; console.error('Gemini upstream error, status:', res.status);
       return { error: 'المساعد مشغول حالياً، جرّب بعد شوي.', status: 502 };
     }
     const data = await res.json();
@@ -169,7 +169,7 @@ const server = http.createServer(async (req, res) => {
   const path = (req.url || '/').split('?')[0];
 
   if (path === '/health' && req.method === 'GET') {
-    return sendJson(res, 200, { ok: true, model: MODEL, keyConfigured: Boolean(API_KEY) }, origin);
+    return sendJson(res, 200, { ok: true, model: MODEL, keyConfigured: Boolean(API_KEY), lastUpstreamStatus: globalThis.__lastUpstreamStatus||null }, origin);
   }
 
   if (path === '/' && req.method === 'GET') {
