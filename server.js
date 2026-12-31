@@ -6,7 +6,7 @@
 const http = require('node:http');
 
 const PORT = Number(process.env.PORT) || 3000;
-const MODEL = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+const MODEL = (process.env.GEMINI_MODEL || 'gemini-flash-latest').trim();
 const API_KEY = (process.env.GEMINI_API_KEY || '').trim();
 
 // حدود الحماية (قابلة للتعديل من متغيرات البيئة)
